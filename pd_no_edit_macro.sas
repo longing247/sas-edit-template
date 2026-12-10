@@ -37,12 +37,12 @@
         %end;
 
         proc contents data=cpdrv.x&ds
-            out=work._pd_vars(keep=name type varnum) noprint;
+            out=_pd_vars(keep=name type varnum) noprint;
         run;
 
         proc sql noprint;
             select name into :varlist separated by ' '
-            from work._pd_vars
+            from _pd_vars
             where type=2
               and prxmatch("/^&ds_prefix.STAT(_.*)?_STD$/i", strip(name)) > 0
             order by varnum;
@@ -53,13 +53,13 @@
             %put NOTE: No matching status variables in &ds..;
         %end;
         %else %do;
-            proc sort data=cpdrv.x&ds out=work._pd_sorted;
+            proc sort data=cpdrv.x&ds out=_pd_sorted;
                 by SUBJECT FolderSeq;
             run;
 
             /* Any N wins across status variables on the current record. */
-            data work._pd_sorted;
-                set work._pd_sorted;
+            data _pd_sorted;
+                set _pd_sorted;
                 length combined_stat $1;
                 array stats {*} &varlist;
                 combined_stat='';
@@ -74,31 +74,31 @@
             run;
 
             /* Deduplicate visits before both rules; N takes priority. */
-            data work._pd_sorted;
-                set work._pd_sorted;
+            data _pd_sorted;
+                set _pd_sorted;
                 _priority=(combined_stat='N')*2+(combined_stat='Y');
             run;
 
-            proc sort data=work._pd_sorted out=work._pd_visit_&i;
+            proc sort data=_pd_sorted out=_pd_visit_&i;
                 by SUBJECT InstanceName descending _priority FolderSeq;
             run;
 
-            data work._pd_visit_&i;
-                set work._pd_visit_&i;
+            data _pd_visit_&i;
+                set _pd_visit_&i;
                 by SUBJECT InstanceName;
                 if first.InstanceName;
                 drop _priority;
             run;
 
-            proc sort data=work._pd_visit_&i out=work._pd_sorted;
+            proc sort data=_pd_visit_&i out=_pd_sorted;
                 by SUBJECT FolderSeq;
             run;
 
-            data work._pd_e1_&i;
-                set work._pd_sorted;
+            data _pd_e1_&i;
+                set _pd_sorted;
                 by SUBJECT FolderSeq;
                 length source_ds $32 variable $32 value $200 rule $40
-                       prev_status $1;
+                       prev_status $1 querytxt $1000;
                 retain prev_status;
                 if first.SUBJECT then call missing(prev_status);
                 if combined_stat='N' and prev_status='N' then do;
@@ -106,28 +106,41 @@
                     variable='combined_stat';
                     value=combined_stat;
                     rule='CONSECUTIVE_N';
+                    querytxt=catx(' ',
+                        "The required procedure/assessment", DataPageName,
+                        "appears to have either 2 or more consecutive visits reported as 'Not Done', please correct or provide explanation.",
+                        "Note to DC: If site confirms the procedures/assessments were not done, provide details to study CTM.");
                     output;
                 end;
                 prev_status=combined_stat;
-                keep source_ds SUBJECT InstanceName FolderSeq variable value rule;
+                keep source_ds SUBJECT SITENUMBER InstanceName DataPageName RecordPosition FolderSeq variable value rule combined_stat querytxt;
             run;
-            %let list1=&list1 work._pd_e1_&i;
+            %let list1=&list1 _pd_e1_&i;
 
             proc sql;
-                create table work._pd_e2_&i as
+                create table _pd_e2_&i as
                 select "&ds" as source_ds length=32,
-                       SUBJECT,
+                       SUBJECT, SITENUMBER, InstanceName, DataPageName,
+                       RecordPosition, FolderSeq, combined_stat,
                        "combined_stat" as variable length=32,
                        "N_AT_LEAST_40_PERCENT" as rule length=40,
                        count(*) as total,
                        sum(combined_stat='N') as n_count,
                        calculated n_count / calculated total * 100
                            as pct_n
-                from work._pd_visit_&i
+                from _pd_visit_&i
                 group by SUBJECT
                 having calculated pct_n >= 40;
             quit;
-            %let list2=&list2 work._pd_e2_&i;
+            data _pd_e2_&i;
+                set _pd_e2_&i;
+                length querytxt $1000;
+                querytxt=catx(' ',
+                    "The required procedure/assessment", DataPageName,
+                    "has more than/equal to 40% of the visits reported as 'Not Done', please correct or provide explanation.",
+                    "Note to DC: If site confirms the procedures/assessments were not done, provide details to study CTM.");
+            run;
+            %let list2=&list2 _pd_e2_&i;
         %end;
     %end;
 
@@ -136,7 +149,7 @@
         %if %length(%superq(list1)) > 0 %then %do;
             data &edit..&edit1;
                 length source_ds $32 SUBJECT $200 InstanceName $200
-                       FolderSeq 8 variable $32 value $200 rule $40
+                       FolderSeq 8 variable $32 value $200 rule $40 querytxt $1000
                        total n_count pct_n 8;
                 set &list1 &list2;
             run;
@@ -144,7 +157,7 @@
         %else %do;
             data &edit..&edit1;
                 length source_ds $32 SUBJECT $200 InstanceName $200
-                       FolderSeq 8 variable $32 value $200 rule $40
+                       FolderSeq 8 variable $32 value $200 rule $40 querytxt $1000
                        total n_count pct_n 8;
                 stop;
             run;
@@ -160,7 +173,7 @@
     %else %do;
         data &edit..&edit1;
             length source_ds $32 SUBJECT $200 InstanceName $200
-                   FolderSeq 8 variable $32 value $200 rule $40;
+                   FolderSeq 8 variable $32 value $200 rule $40 querytxt $1000;
             stop;
         run;
     %end;
@@ -172,7 +185,7 @@
     %end;
     %else %do;
         data &edit..&edit2;
-            length source_ds $32 variable $32 rule $40
+            length source_ds $32 variable $32 rule $40 querytxt $1000
                    total n_count pct_n 8;
             stop;
         run;
