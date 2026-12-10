@@ -97,12 +97,11 @@
             data _pd_e1_&i;
                 set _pd_sorted;
                 by SUBJECT FolderSeq;
-                length source_ds $32 variable $32 value $200 rule $40
+                length variable $32 value $200 rule $40
                        prev_status $1 querytxt $1000;
                 retain prev_status;
                 if first.SUBJECT then call missing(prev_status);
                 if combined_stat='N' and prev_status='N' then do;
-                    source_ds="&ds";
                     variable='combined_stat';
                     value=combined_stat;
                     rule='CONSECUTIVE_N';
@@ -113,14 +112,13 @@
                     output;
                 end;
                 prev_status=combined_stat;
-                keep source_ds SUBJECT SITENUMBER InstanceName DataPageName RecordPosition FolderSeq variable value rule combined_stat querytxt;
+                keep SUBJECT SITENUMBER InstanceName DataPageName RecordPosition FolderSeq variable value rule combined_stat querytxt;
             run;
             %let list1=&list1 _pd_e1_&i;
 
             proc sql;
                 create table _pd_e2_&i as
-                select "&ds" as source_ds length=32,
-                       SUBJECT, SITENUMBER, InstanceName, DataPageName,
+                select SUBJECT, SITENUMBER, InstanceName, DataPageName,
                        RecordPosition, FolderSeq, combined_stat,
                        "combined_stat" as variable length=32,
                        "N_AT_LEAST_40_PERCENT" as rule length=40,
@@ -148,7 +146,7 @@
     %if &combined_output %then %do;
         %if %length(%superq(list1)) > 0 %then %do;
             data &edit..&edit1;
-                length source_ds $32 SUBJECT $200 InstanceName $200
+                length SUBJECT $200 InstanceName $200
                        FolderSeq 8 variable $32 value $200 rule $40 querytxt $1000
                        total n_count pct_n 8;
                 set &list1 &list2;
@@ -156,7 +154,7 @@
         %end;
         %else %do;
             data &edit..&edit1;
-                length source_ds $32 SUBJECT $200 InstanceName $200
+                length SUBJECT $200 InstanceName $200
                        FolderSeq 8 variable $32 value $200 rule $40 querytxt $1000
                        total n_count pct_n 8;
                 stop;
@@ -172,7 +170,7 @@
     %end;
     %else %do;
         data &edit..&edit1;
-            length source_ds $32 SUBJECT $200 InstanceName $200
+            length SUBJECT $200 InstanceName $200
                    FolderSeq 8 variable $32 value $200 rule $40 querytxt $1000;
             stop;
         run;
@@ -185,7 +183,7 @@
     %end;
     %else %do;
         data &edit..&edit2;
-            length source_ds $32 variable $32 rule $40 querytxt $1000
+            length variable $32 rule $40 querytxt $1000
                    total n_count pct_n 8;
             stop;
         run;
