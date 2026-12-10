@@ -2,7 +2,7 @@
  * Aggregate status variables for both rules; any N wins within a record.
  * Rule 1: consecutive records with any 'N' within SUBJECT, all input datasets.
  * Rule 2: strictly >40% combined 'N' visits per subject, Y wins across records within visit.
- * Inputs: CPDRV.x<dataset>; ordered by SUBJECT InstanceName FolderSeq.
+ * Inputs: CPDRV.x<dataset>; ordered by SUBJECT FolderSeq for Rule 1.
  * SUBJECT is assumed character; EDIT must be an assigned output libref.
  * Distinct EDIT1/EDIT2 names produce separate outputs; blank or identical EDIT2 stacks both rules into EDIT1.
  */
@@ -54,7 +54,7 @@
         %end;
         %else %do;
             proc sort data=cpdrv.x&ds out=work._pd_sorted;
-                by SUBJECT InstanceName FolderSeq;
+                by SUBJECT FolderSeq;
             run;
 
             /* Any N wins across status variables on the current record. */
@@ -75,7 +75,7 @@
 
             data work._pd_e1_&i;
                 set work._pd_sorted;
-                by SUBJECT InstanceName FolderSeq;
+                by SUBJECT FolderSeq;
                 length source_ds $32 variable $32 value $200 rule $40
                        prev_status $1;
                 retain prev_status;
