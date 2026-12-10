@@ -1,12 +1,12 @@
 /*
- * Aggregate status variables for Rule 1; validate independently for Rule 2.
+ * Aggregate status variables for both rules; any N wins within a record.
  * Rule 1: consecutive records with any 'N' within SUBJECT, both input lists.
- * Rule 2: strictly >40% 'N' visits per subject, procedure list only; Y wins within visit.
+ * Rule 2: strictly >40% combined 'N' visits per subject, procedure list only; Y wins across records within visit.
  * Inputs: CPDRV.x<dataset>; ordered by SUBJECT InstanceName FolderSeq.
  * SUBJECT is assumed character; EDIT must be an assigned output libref.
  */
 %macro pd_no_edit(p_ds=, a_ds=, edit=, edit1=, edit2=);
-    %local all_ds n_all i j ds ds_prefix varlist nvars stat_var
+    %local all_ds n_all i ds ds_prefix varlist nvars
            is_proc list1 list2 k;
 
     %let all_ds=&p_ds &a_ds;
@@ -91,39 +91,35 @@
             run;
             %let list1=&list1 work._pd_e1_&i;
 
-            /* Rule 2 remains independent for each status variable. */
-            %do j=1 %to &nvars;
-                %let stat_var=%scan(&varlist, &j);
+            /* Rule 2: count combined status once per subject/visit. */
+            %if &is_proc > 0 %then %do;
+                /* Y wins across records within the same visit. */
+                proc sort data=work._pd_sorted
+                          out=work._pd_visit_&i;
+                    by SUBJECT InstanceName descending combined_stat;
+                run;
 
-                %if &is_proc > 0 %then %do;
-                    /* Y sorts ahead of N; retain one row per subject/visit. */
-                    proc sort data=work._pd_sorted
-                              out=work._pd_visit_&i._&j;
-                        by SUBJECT InstanceName descending &stat_var;
-                    run;
+                data work._pd_visit_&i;
+                    set work._pd_visit_&i;
+                    by SUBJECT InstanceName;
+                    if first.InstanceName;
+                run;
 
-                    data work._pd_visit_&i._&j;
-                        set work._pd_visit_&i._&j;
-                        by SUBJECT InstanceName;
-                        if first.InstanceName;
-                    run;
-
-                    proc sql;
-                        create table work._pd_e2_&i._&j as
-                        select "&ds" as source_ds length=32,
-                               SUBJECT,
-                               "&stat_var" as variable length=32,
-                               "N_OVER_40_PERCENT" as rule length=40,
-                               count(*) as total,
-                               sum(upcase(strip(&stat_var))='N') as n_count,
-                               calculated n_count / calculated total * 100
-                                   as pct_n
-                        from work._pd_visit_&i._&j
-                        group by SUBJECT
-                        having calculated pct_n > 40;
-                    quit;
-                    %let list2=&list2 work._pd_e2_&i._&j;
-                %end;
+                proc sql;
+                    create table work._pd_e2_&i as
+                    select "&ds" as source_ds length=32,
+                           SUBJECT,
+                           "combined_stat" as variable length=32,
+                           "N_OVER_40_PERCENT" as rule length=40,
+                           count(*) as total,
+                           sum(combined_stat='N') as n_count,
+                           calculated n_count / calculated total * 100
+                               as pct_n
+                    from work._pd_visit_&i
+                    group by SUBJECT
+                    having calculated pct_n > 40;
+                quit;
+                %let list2=&list2 work._pd_e2_&i;
             %end;
         %end;
     %end;
