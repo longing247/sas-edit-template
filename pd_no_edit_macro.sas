@@ -7,16 +7,15 @@
  * Distinct EDIT1/EDIT2 names produce separate outputs; blank or identical EDIT2 stacks both rules into EDIT1.
  */
 %macro pd_no_edit(p_ds=, edit=, edit1=, edit2=);
-    %local n_all i ds ds_prefix varlist nvars list1 list2 combined_output;
+    %local n_all i ds ds_prefix varlist nvars list1 list2;
 
     %let n_all=%sysfunc(countw(%superq(p_ds)));
     %if %length(%superq(edit1)) = 0 %then %do;
         %put ERROR: EDIT1 must be specified.;
         %return;
     %end;
-    %let combined_output=0;
-    %if %length(%superq(edit2)) = 0 %then %let combined_output=1;
-    %else %if %upcase(&edit1) = %upcase(&edit2) %then %let combined_output=1;
+    %if %length(%superq(edit2)) = 0 %then
+        %let edit2=&edit1;
 
     %let list1=;
     %let list2=;
@@ -142,50 +141,36 @@
         %end;
     %end;
 
-    /* Combined output stacks findings without deduplication. */
-    %if &combined_output %then %do;
-        %if %length(%superq(list1)) > 0 %then %do;
-            data &edit..&edit1;
-                length SUBJECT $200 InstanceName $200
-                       FolderSeq 8 variable $32 value $200 rule $40 querytxt $1000
-                       total n_count pct_n 8;
-                set &list1 &list2;
-            run;
-        %end;
-        %else %do;
-            data &edit..&edit1;
-                length SUBJECT $200 InstanceName $200
-                       FolderSeq 8 variable $32 value $200 rule $40 querytxt $1000
-                       total n_count pct_n 8;
-                stop;
-            run;
-        %end;
-        %return;
-    %end;
-
-    %if %length(%superq(list1)) > 0 %then %do;
-        data &edit..&edit1;
-            set &list1;
-        run;
-    %end;
-    %else %do;
-        data &edit..&edit1;
+    /* No matching status variables: avoid an empty SET statement. */
+    %if %length(%superq(list1)) = 0 %then %do;
+        data _pd_empty1;
             length SUBJECT $200 InstanceName $200
                    FolderSeq 8 variable $32 value $200 rule $40 querytxt $1000;
             stop;
         run;
+        %let list1=_pd_empty1;
+    %end;
+    %if %length(%superq(list2)) = 0 %then %do;
+        data _pd_empty2;
+            length SUBJECT $200 variable $32 rule $40 querytxt $1000
+                   total n_count pct_n 8;
+            stop;
+        run;
+        %let list2=_pd_empty2;
     %end;
 
-    %if %length(%superq(list2)) > 0 %then %do;
-        data &edit..&edit2;
-            set &list2;
+    %if %upcase(&edit1) = %upcase(&edit2) %then %do;
+        data &edit..&edit1;
+            set &list1 &list2;
         run;
     %end;
     %else %do;
+        data &edit..&edit1;
+            set &list1;
+        run;
+
         data &edit..&edit2;
-            length variable $32 rule $40 querytxt $1000
-                   total n_count pct_n 8;
-            stop;
+            set &list2;
         run;
     %end;
 %mend pd_no_edit;
