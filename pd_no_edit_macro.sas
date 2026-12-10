@@ -1,7 +1,7 @@
 /*
  * Aggregate status variables for both rules; any N wins within a record.
  * Rule 1: consecutive unique visits with any 'N' within SUBJECT, all input datasets.
- * Rule 2: at least 40% combined 'N' visits per subject, N wins across records within visit.
+ * Rule 2: at least 40% combined 'N' visits per subject, status is assumed identical across records within a visit.
  * Inputs: CPDRV.x<dataset>; ordered by SUBJECT FolderSeq for Rule 1.
  * SUBJECT is assumed character; EDIT must be an assigned output libref.
  * Distinct EDIT1/EDIT2 names produce separate outputs; blank or identical EDIT2 stacks both rules into EDIT1.
@@ -72,21 +72,9 @@
                 drop _idx;
             run;
 
-            /* Deduplicate visits before both rules; N takes priority. */
-            data _pd_sorted;
-                set _pd_sorted;
-                _priority=(combined_stat='N')*2+(combined_stat='Y');
-            run;
-
-            proc sort data=_pd_sorted out=_pd_visit_&i;
-                by SUBJECT InstanceName descending _priority FolderSeq;
-            run;
-
-            data _pd_visit_&i;
-                set _pd_visit_&i;
+            /* Count identical visits once; status is assumed identical within a visit. */
+            proc sort data=_pd_sorted out=_pd_visit_&i nodupkey equals;
                 by SUBJECT InstanceName;
-                if first.InstanceName;
-                drop _priority;
             run;
 
             proc sort data=_pd_visit_&i out=_pd_sorted;
