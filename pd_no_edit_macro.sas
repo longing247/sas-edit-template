@@ -1,26 +1,24 @@
 /*
  * Aggregate status variables for both rules; any N wins within a record.
- * Rule 1: consecutive records with any 'N' within SUBJECT, both input lists.
- * Rule 2: strictly >40% combined 'N' visits per subject, procedure list only; Y wins across records within visit.
+ * Rule 1: consecutive records with any 'N' within SUBJECT, all input datasets.
+ * Rule 2: strictly >40% combined 'N' visits per subject, Y wins across records within visit.
  * Inputs: CPDRV.x<dataset>; ordered by SUBJECT InstanceName FolderSeq.
  * SUBJECT is assumed character; EDIT must be an assigned output libref.
  */
-%macro pd_no_edit(p_ds=, a_ds=, edit=, edit1=, edit2=);
-    %local all_ds n_all i ds ds_prefix varlist nvars
-           is_proc list1 list2 k;
+%macro pd_no_edit(p_ds=, edit=, edit1=, edit2=);
+    %local n_all i ds ds_prefix varlist nvars list1 list2;
 
-    %let all_ds=&p_ds &a_ds;
-    %let n_all=%sysfunc(countw(&all_ds));
+    %let n_all=%sysfunc(countw(%superq(p_ds)));
     %let list1=;
     %let list2=;
 
     %if &n_all = 0 %then %do;
-        %put ERROR: Both input dataset lists are empty.;
+        %put ERROR: Procedure dataset list is empty.;
         %return;
     %end;
 
     %do i=1 %to &n_all;
-        %let ds=%scan(&all_ds, &i);
+        %let ds=%scan(&p_ds, &i);
         %let ds_prefix=%scan(&ds, 1, _);
         %let varlist=;
 
@@ -49,12 +47,6 @@
             proc sort data=cpdrv.x&ds out=work._pd_sorted;
                 by SUBJECT InstanceName FolderSeq;
             run;
-
-            %let is_proc=0;
-            %do k=1 %to %sysfunc(countw(&p_ds));
-                %if %upcase(&ds) = %upcase(%scan(&p_ds, &k)) %then
-                    %let is_proc=1;
-            %end;
 
             /* Any N wins across status variables on the current record. */
             data work._pd_sorted;
@@ -92,35 +84,33 @@
             %let list1=&list1 work._pd_e1_&i;
 
             /* Rule 2: count combined status once per subject/visit. */
-            %if &is_proc > 0 %then %do;
-                /* Y wins across records within the same visit. */
-                proc sort data=work._pd_sorted
-                          out=work._pd_visit_&i;
-                    by SUBJECT InstanceName descending combined_stat;
-                run;
+            /* Y wins across records within the same visit. */
+            proc sort data=work._pd_sorted
+                      out=work._pd_visit_&i;
+                by SUBJECT InstanceName descending combined_stat;
+            run;
 
-                data work._pd_visit_&i;
-                    set work._pd_visit_&i;
-                    by SUBJECT InstanceName;
-                    if first.InstanceName;
-                run;
+            data work._pd_visit_&i;
+                set work._pd_visit_&i;
+                by SUBJECT InstanceName;
+                if first.InstanceName;
+            run;
 
-                proc sql;
-                    create table work._pd_e2_&i as
-                    select "&ds" as source_ds length=32,
-                           SUBJECT,
-                           "combined_stat" as variable length=32,
-                           "N_OVER_40_PERCENT" as rule length=40,
-                           count(*) as total,
-                           sum(combined_stat='N') as n_count,
-                           calculated n_count / calculated total * 100
-                               as pct_n
-                    from work._pd_visit_&i
-                    group by SUBJECT
-                    having calculated pct_n > 40;
-                quit;
-                %let list2=&list2 work._pd_e2_&i;
-            %end;
+            proc sql;
+                create table work._pd_e2_&i as
+                select "&ds" as source_ds length=32,
+                       SUBJECT,
+                       "combined_stat" as variable length=32,
+                       "N_OVER_40_PERCENT" as rule length=40,
+                       count(*) as total,
+                       sum(combined_stat='N') as n_count,
+                       calculated n_count / calculated total * 100
+                           as pct_n
+                from work._pd_visit_&i
+                group by SUBJECT
+                having calculated pct_n > 40;
+            quit;
+            %let list2=&list2 work._pd_e2_&i;
         %end;
     %end;
 
