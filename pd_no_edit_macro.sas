@@ -1,6 +1,6 @@
 /*
- * Validate each status variable independently (without transposing).
- * Rule 1: consecutive 'N' values within SUBJECT, both input lists.
+ * Aggregate status variables for Rule 1; validate independently for Rule 2.
+ * Rule 1: consecutive records with any 'N' within SUBJECT, both input lists.
  * Rule 2: strictly >40% 'N' visits per subject, procedure list only; Y wins within visit.
  * Inputs: CPDRV.x<dataset>; ordered by SUBJECT InstanceName FolderSeq.
  * SUBJECT is assumed character; EDIT must be an assigned output libref.
@@ -56,30 +56,44 @@
                     %let is_proc=1;
             %end;
 
-            /* Macro expansion produces an independent LAG queue per variable. */
+            /* Any N wins across status variables on the current record. */
+            data work._pd_sorted;
+                set work._pd_sorted;
+                length combined_stat $1;
+                array stats {*} &varlist;
+                combined_stat='';
+                do _idx=1 to dim(stats);
+                    if upcase(strip(stats[_idx]))='Y' then combined_stat='Y';
+                    if upcase(strip(stats[_idx]))='N' then do;
+                        combined_stat='N';
+                        leave;
+                    end;
+                end;
+                drop _idx;
+            run;
+
+            data work._pd_e1_&i;
+                set work._pd_sorted;
+                by SUBJECT InstanceName FolderSeq;
+                length source_ds $32 variable $32 value $200 rule $40
+                       prev_status $1;
+                retain prev_status;
+                if first.SUBJECT then call missing(prev_status);
+                if combined_stat='N' and prev_status='N' then do;
+                    source_ds="&ds";
+                    variable='combined_stat';
+                    value=combined_stat;
+                    rule='CONSECUTIVE_N';
+                    output;
+                end;
+                prev_status=combined_stat;
+                keep source_ds SUBJECT InstanceName FolderSeq variable value rule;
+            run;
+            %let list1=&list1 work._pd_e1_&i;
+
+            /* Rule 2 remains independent for each status variable. */
             %do j=1 %to &nvars;
                 %let stat_var=%scan(&varlist, &j);
-
-                data work._pd_e1_&i._&j;
-                    set work._pd_sorted;
-                    length source_ds $32 variable $32 value $200 rule $40;
-                    /* Execute LAG on every row, never inside IF. */
-                    prev_status=lag(&stat_var);
-                    prev_subject=lag(SUBJECT);
-                    source_ds="&ds";
-                    variable=vname(&stat_var);
-                    rule="CONSECUTIVE_N";
-
-                    if SUBJECT=prev_subject
-                       and upcase(strip(&stat_var))='N'
-                       and upcase(strip(prev_status))='N' then do;
-                        value=&stat_var;
-                        output;
-                    end;
-                    keep source_ds SUBJECT InstanceName FolderSeq
-                         variable value rule;
-                run;
-                %let list1=&list1 work._pd_e1_&i._&j;
 
                 %if &is_proc > 0 %then %do;
                     /* Y sorts ahead of N; retain one row per subject/visit. */
