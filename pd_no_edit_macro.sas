@@ -4,11 +4,20 @@
  * Rule 2: strictly >40% combined 'N' visits per subject, Y wins across records within visit.
  * Inputs: CPDRV.x<dataset>; ordered by SUBJECT InstanceName FolderSeq.
  * SUBJECT is assumed character; EDIT must be an assigned output libref.
+ * Distinct EDIT1/EDIT2 names produce separate outputs; blank or identical EDIT2 stacks both rules into EDIT1.
  */
 %macro pd_no_edit(p_ds=, edit=, edit1=, edit2=);
-    %local n_all i ds ds_prefix varlist nvars list1 list2;
+    %local n_all i ds ds_prefix varlist nvars list1 list2 combined_output;
 
     %let n_all=%sysfunc(countw(%superq(p_ds)));
+    %if %length(%superq(edit1)) = 0 %then %do;
+        %put ERROR: EDIT1 must be specified.;
+        %return;
+    %end;
+    %let combined_output=0;
+    %if %length(%superq(edit2)) = 0 %then %let combined_output=1;
+    %else %if %upcase(&edit1) = %upcase(&edit2) %then %let combined_output=1;
+
     %let list1=;
     %let list2=;
 
@@ -112,6 +121,27 @@
             quit;
             %let list2=&list2 work._pd_e2_&i;
         %end;
+    %end;
+
+    /* Combined output stacks findings without deduplication. */
+    %if &combined_output %then %do;
+        %if %length(%superq(list1)) > 0 %then %do;
+            data &edit..&edit1;
+                length source_ds $32 SUBJECT $200 InstanceName $200
+                       FolderSeq 8 variable $32 value $200 rule $40
+                       total n_count pct_n 8;
+                set &list1 &list2;
+            run;
+        %end;
+        %else %do;
+            data &edit..&edit1;
+                length source_ds $32 SUBJECT $200 InstanceName $200
+                       FolderSeq 8 variable $32 value $200 rule $40
+                       total n_count pct_n 8;
+                stop;
+            run;
+        %end;
+        %return;
     %end;
 
     %if %length(%superq(list1)) > 0 %then %do;
